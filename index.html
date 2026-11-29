@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conversor de Arquivos</title>
+<style>
+  /* Layout: coluna única, zona de soltar no topo, fila de arquivos embaixo */
+  :root {
+    --bg: #0f1216;
+    --panel: #171b21;
+    --line: #2a313a;
+    --fg: #e8ecf1;
+    --mute: #8b95a3;
+    --accent: #38d6a4;
+    --accent-ink: #06231a;
+    --warn: #ffb454;
+    --err: #ff6b6b;
+    --font: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    --mono: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 var(--font); }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; display: grid; gap: 20px; }
+  h1 { margin: 0; font-size: 1.6rem; letter-spacing: -.01em; }
+  .sub { margin: 4px 0 0; color: var(--mute); }
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); }
+  .tabs button {
+    background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+    padding: 10px 18px; color: var(--mute); font-size: 1rem; margin-bottom: -1px;
+  }
+  .tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+  .tabs .n { font-family: var(--mono); font-size: .75rem; color: var(--accent); }
+  .drop {
+    border: 2px dashed var(--line); border-radius: 14px; padding: 36px 20px; text-align: center;
+    background: var(--panel); transition: border-color .15s, background .15s;
+  }
+  .drop.over { border-color: var(--accent); background: #12201d; }
+  .drop p { margin: 0 0 14px; color: var(--mute); }
+  .drop strong { color: var(--fg); font-size: 1.1rem; }
+  .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  button, .btn {
+    font: inherit; cursor: pointer; border: 1px solid var(--line); background: #1e242c; color: var(--fg);
+    padding: 9px 16px; border-radius: 8px; text-decoration: none; display: inline-block;
+  }
+  button:hover, .btn:hover { border-color: var(--mute); }
+  button:focus-visible, select:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .opt { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; }
+  .opt label { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--mute); }
+  select {
+    font: inherit; color: var(--fg); background: #1e242c; border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; width: 100%;
+  }
+  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .bar .grow { flex: 1; color: var(--mute); min-width: 0; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  li {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center;
+  }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { font-family: var(--mono); font-size: .78rem; color: var(--mute); }
+  .kind { font-family: var(--mono); font-size: .7rem; color: var(--accent); border: 1px solid var(--line);
+    border-radius: 4px; padding: 1px 6px; margin-right: 8px; text-transform: uppercase; }
+  .state { font-size: .85rem; text-align: right; }
+  .state.ok { color: var(--accent); }
+  .state.err { color: var(--err); }
+  .state.run { color: var(--warn); }
+  .prog { grid-column: 1 / -1; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .prog i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+  .prog[hidden] { display: none; }
+  .rm { background: none; border: 0; color: var(--mute); padding: 2px 6px; font-size: 1.1rem; }
+  .empty { color: var(--mute); text-align: center; padding: 8px; }
+  #status { color: var(--mute); font-size: .85rem; min-height: 1.3em; }
+  #status.err { color: var(--err); }
+  footer { color: var(--mute); font-size: .8rem; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Conversor de Arquivos</h1>
+    <p class="sub">Áudio, vídeo e imagem. Tudo roda no seu navegador, nada é enviado para servidor.</p>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Tipo de conversão">
+    <button role="tab" id="t-audio" data-tab="audio" aria-selected="true">Áudio <span class="n"></span></button>
+    <button role="tab" id="t-video" data-tab="video" aria-selected="false">Vídeo <span class="n"></span></button>
+    <button role="tab" id="t-image" data-tab="image" aria-selected="false">Imagem <span class="n"></span></button>
+  </nav>
+
+  <section class="drop" id="drop">
+    <p><strong id="dropTitle">Solte os áudios aqui</strong><br><span id="dropHint"></span></p>
+    <div class="btns">
+      <button class="primary" id="pick">Escolher arquivos</button>
+      <button id="pickDir">Escolher pasta</button>
+    </div>
+    <input id="file" type="file" multiple hidden>
+    <input id="dir" type="file" webkitdirectory multiple hidden>
+  </section>
+
+  <section class="opts">
+    <div class="opt">
+      <label for="oTarget" id="lTarget">Converter áudio para</label>
+      <select id="oTarget"></select>
+    </div>
+    <div class="opt" id="qWrap">
+      <label for="oQ">Qualidade</label>
+      <select id="oQ">
+        <option value="high" selected>Alta</option>
+        <option value="mid">Média</option>
+        <option value="low">Menor tamanho</option>
+      </select>
+    </div>
+  </section>
+
+  <section class="bar">
+    <button class="primary" id="go" disabled>Converter tudo</button>
+    <button id="zip" disabled>Baixar tudo (.zip)</button>
+    <button id="clear" disabled>Limpar lista</button>
+    <span class="grow" id="count"></span>
+  </section>
+  <div id="status" role="status"></div>
+
+  <ul id="list"><li class="empty" style="display:block">Nenhum arquivo ainda.</li></ul>
+
+  <footer>Áudio e vídeo usam ffmpeg.wasm, carregado da internet na primeira conversão (cerca de 30 MB). Arquivos muito grandes podem demorar ou faltar memória do navegador.</footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/umd/index.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const AUDIO_EXT = ['mp3','wav','ogg','oga','opus','m4a','aac','flac','wma','aiff','aif','amr','caf','mka'];
+  const VIDEO_EXT = ['mp4','mkv','webm','mov','avi','wmv','flv','m4v','3gp','mpg','mpeg','ogv','ts'];
+  const IMAGE_EXT = ['png','jpg','jpeg','webp','gif','bmp','avif','tif','tiff','ico','heic','svg'];
+
+  const items = [];           // {id, file, kind, state, blob, outName, el}
+  let nextId = 1, busy = false, ff = null, ffLoading = null, curItem = null;
+
+  const extOf = n => (n.split('.').pop() || '').toLowerCase();
+  const baseOf = n => n.replace(/\.[^.]+$/, '');
+  const fmtSize = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+
+  function kindOf(f) {
+    const e = extOf(f.name);
+    if (AUDIO_EXT.includes(e)) return 'audio';
+    if (VIDEO_EXT.includes(e)) return 'video';
+    if (IMAGE_EXT.includes(e)) return 'image';
+    if (f.type.startsWith('audio/')) return 'audio';
+    if (f.type.startsWith('video/')) return 'video';
+    if (f.type.startsWith('image/')) return 'image';
+    return null;
+  }
+
+  function setStatus(msg, err) { const s = $('status'); s.textContent = msg || ''; s.className = err ? 'err' : ''; }
+
+  /* ---------- lista ---------- */
+  let tab = 'audio';
+  const TARGETS = {
+    audio: [['mp3', 'MP3'], ['wav', 'WAV'], ['ogg', 'OGG (Vorbis)'], ['opus', 'OPUS'], ['m4a', 'M4A (AAC)'], ['flac', 'FLAC']],
+    video: [['mp4', 'MP4 (H.264)'], ['webm', 'WEBM'], ['gif', 'GIF animado'], ['mp3', 'Só o áudio (MP3)']],
+    image: [['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WEBP']],
+  };
+  const sel = { audio: 'mp3', video: 'mp4', image: 'jpg' };   // escolha lembrada por aba
+  const META = {
+    audio: { drop: 'Solte os áudios aqui', hint: '.ogg, .wav, .m4a, .flac, .aac, .wma e outros', label: 'Converter áudio para', accept: 'audio/*,.ogg,.oga,.opus,.m4a,.aac,.flac,.wma,.aiff,.amr', plural: 'áudio' },
+    video: { drop: 'Solte os vídeos aqui', hint: '.mp4, .mkv, .webm, .mov, .avi, .wmv e outros', label: 'Converter vídeo para', accept: 'video/*,.mkv,.mov,.avi,.wmv,.flv,.m4v,.3gp,.ogv', plural: 'vídeo' },
+    image: { drop: 'Solte as imagens aqui', hint: '.png, .jpg, .webp, .gif, .bmp, .avif e outros', label: 'Converter imagem para', accept: 'image/*,.avif,.bmp,.tif,.tiff,.ico', plural: 'imagem' },
+  };
+
+  function targetFor(kind) { return sel[kind]; }
+
+  function setTab(t) {
+    tab = t;
+    for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === t));
+    const m = META[t];
+    $('dropTitle').textContent = m.drop; $('dropHint').textContent = m.hint;
+    $('lTarget').textContent = m.label;
+    $('file').accept = m.accept; $('dir').accept = m.accept;
+    const s = $('oTarget'); s.innerHTML = '';
+    for (const [v, l] of TARGETS[t]) { const o = document.createElement('option'); o.value = v; o.textContent = l; s.append(o); }
+    s.value = sel[t];
+    // qualidade não muda nada em WAV, FLAC, PNG e GIF; fica visível mas é ignorada
+    setStatus('');
+    render();
+  }
+
+  function addFiles(files) {
+    let skipped = 0;
+    for (const f of files) {
+      const kind = kindOf(f);
+      if (kind !== tab) { skipped++; continue; }
+      items.push({ id: nextId++, file: f, kind, state: 'wait', blob: null, outName: '' });
+    }
+    if (skipped) setStatus(skipped + ' arquivo(s) ignorado(s): não é ' + META[tab].plural + '. Troque de aba para converter outros tipos.', true);
+    else setStatus('');
+    render();
+  }
+
+  function render() {
+    const ul = $('list');
+    ul.innerHTML = '';
+    for (const k of ['audio', 'video', 'image']) {
+      const c = items.filter(i => i.kind === k).length;
+      document.querySelector('#t-' + k + ' .n').textContent = c ? '(' + c + ')' : '';
+    }
+    const vis = items.filter(i => i.kind === tab);
+    if (!vis.length) {
+      ul.innerHTML = '<li class="empty" style="display:block">Nenhum arquivo ainda.</li>';
+    }
+    for (const it of vis) {
+      const li = document.createElement('li');
+      const name = document.createElement('div');
+      name.className = 'name';
+      const k = document.createElement('span'); k.className = 'kind'; k.textContent = it.kind;
+      name.append(k, it.file.webkitRelativePath || it.file.name);
+      const right = document.createElement('div');
+      right.className = 'state ' + (it.state === 'done' ? 'ok' : it.state === 'err' ? 'err' : it.state === 'run' ? 'run' : '');
+      if (it.state === 'done') {
+        const a = document.createElement('a');
+        a.className = 'btn'; a.textContent = 'Baixar ' + it.outName;
+        a.href = URL.createObjectURL(it.blob); a.download = it.outName;
+        right.append(a);
+      } else if (it.state === 'run') right.textContent = it.msg || 'Convertendo…';
+      else if (it.state === 'err') right.textContent = 'Erro';
+      else {
+        const rm = document.createElement('button');
+        rm.className = 'rm'; rm.textContent = '×'; rm.title = 'Remover'; rm.setAttribute('aria-label', 'Remover');
+        rm.onclick = () => { items.splice(items.indexOf(it), 1); render(); };
+        right.append(rm);
+      }
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = fmtSize(it.file.size) + ' · .' + extOf(it.file.name) + ' → .' + targetFor(it.kind) +
+        (it.state === 'done' ? ' · ' + fmtSize(it.blob.size) : '') + (it.state === 'err' ? ' · ' + (it.err || '') : '');
+      const prog = document.createElement('div');
+      prog.className = 'prog'; prog.hidden = it.state !== 'run';
+      const bar = document.createElement('i'); prog.append(bar);
+      it.barEl = bar;
+      if (it.pct) bar.style.width = it.pct + '%';
+      li.append(name, right, meta, prog);
+      it.el = li;
+      ul.append(li);
+    }
+    const pending = vis.filter(i => i.state === 'wait' || i.state === 'err').length;
+    const done = vis.filter(i => i.state === 'done').length;
+    $('go').disabled = busy || !pending;
+    $('zip').disabled = busy || !done;
+    $('clear').disabled = busy || !vis.length;
+    $('count').textContent = vis.length ? `${vis.length} arquivo(s) · ${done} convertido(s)` : '';
+  }
+
+  function progress(it, pct, msg) {
+    it.pct = Math.round(pct);
+    if (it.barEl) it.barEl.style.width = it.pct + '%';
+    if (msg && it.el) { const s = it.el.querySelector('.state'); if (s) s.textContent = msg; }
+  }
+
+  /* ---------- ffmpeg ---------- */
+  async function getFF() {
+    if (ff) return ff;
+    if (ffLoading) return ffLoading;
+    ffLoading = (async () => {
+      if (!window.FFmpegWASM || !window.FFmpegUtil) throw new Error('Não consegui carregar o ffmpeg. Verifique a conexão com a internet.');
+      const { FFmpeg } = FFmpegWASM, { toBlobURL } = FFmpegUtil;
+      const inst = new FFmpeg();
+      inst.on('progress', ({ progress: p }) => { if (curItem && p >= 0 && p <= 1) progress(curItem, p * 100); });
+      const core = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd';
+      setStatus('Baixando o conversor (só na primeira vez)…');
+      await inst.load({
+        classWorkerURL: await toBlobURL('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js', 'text/javascript'),
+        coreURL: await toBlobURL(core + '/ffmpeg-core.js', 'text/javascript'),
+        wasmURL: await toBlobURL(core + '/ffmpeg-core.wasm', 'application/wasm'),
+      });
+      setStatus('');
+      ff = inst;
+      return inst;
+    })();
+    try { return await ffLoading; } catch (e) { ffLoading = null; throw e; }
+  }
+
+  function ffArgs(kind, target, q, inName, outName) {
+    const a = ['-i', inName];
+    const ab = { high: '320k', mid: '192k', low: '128k' }[q];
+    const mp3q = { high: '0', mid: '2', low: '5' }[q];
+    const crf = { high: '20', mid: '26', low: '32' }[q];
+    const vorb = { high: '8', mid: '5', low: '3' }[q];
+    switch (target) {
+      case 'mp3': a.push('-vn', '-codec:a', 'libmp3lame', '-q:a', mp3q); break;
+      case 'wav': a.push('-vn', '-codec:a', 'pcm_s16le'); break;
+      case 'ogg': a.push('-vn', '-codec:a', 'libvorbis', '-q:a', vorb); break;
+      case 'opus': a.push('-vn', '-codec:a', 'libopus', '-b:a', ab === '320k' ? '192k' : ab); break;
+      case 'm4a': a.push('-vn', '-codec:a', 'aac', '-b:a', ab); break;
+      case 'flac': a.push('-vn', '-codec:a', 'flac'); break;
+      case 'mp4': a.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', crf, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart'); break;
+      case 'webm': a.push('-c:v', 'libvpx', '-crf', String(+crf - 6), '-b:v', '1M', '-c:a', 'libvorbis'); break;
+      case 'gif': a.push('-vf', 'fps=12,scale=480:-1:flags=lanczos', '-loop', '0'); break;
+      case 'png': case 'jpg': case 'webp': a.push('-frames:v', '1'); break;
+    }
+    a.push(outName);
+    return a;
+  }
+
+  async function viaFFmpeg(it, target, q) {
+    const f = await getFF();
+    curItem = it;
+    const inName = 'in_' + it.id + '.' + (extOf(it.file.name).replace(/[^a-z0-9]/g, '') || 'bin');
+    const outName = 'out_' + it.id + '.' + target;
+    await f.writeFile(inName, await FFmpegUtil.fetchFile(it.file));
+    const code = await f.exec(ffArgs(it.kind, target, q, inName, outName));
+    if (code !== 0) { try { await f.deleteFile(inName); } catch (_) {} throw new Error('ffmpeg não conseguiu converter este arquivo'); }
+    const data = await f.readFile(outName);
+    try { await f.deleteFile(inName); await f.deleteFile(outName); } catch (_) {}
+    curItem = null;
+    return new Blob([data.buffer], { type: mime(target) });
+  }
+
+  /* imagens usam o canvas do navegador (rápido, sem baixar o ffmpeg) */
+  async function viaCanvas(it, target, q) {
+    const bmp = await createImageBitmap(it.file);
+    const c = document.createElement('canvas');
+    c.width = bmp.width; c.height = bmp.height;
+    const ctx = c.getContext('2d');
+    if (target === 'jpg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
+    ctx.drawImage(bmp, 0, 0);
+    const quality = { high: .95, mid: .82, low: .65 }[q];
+    const type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[target];
+    const blob = await new Promise(r => c.toBlob(r, type, quality));
+    if (!blob || blob.type !== type) throw new Error('o navegador não gera este formato');
+    return blob;
+  }
+
+  function mime(t) {
+    return { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac',
+      mp4: 'video/mp4', webm: 'video/webm', gif: 'image/gif', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[t] || 'application/octet-stream';
+  }
+
+  async function convertAll() {
+    if (busy) return;
+    busy = true; render();
+    const q = $('oQ').value;
+    const todo = items.filter(i => i.kind === tab && (i.state === 'wait' || i.state === 'err'));
+    let n = 0;
+    for (const it of todo) {
+      n++;
+      const target = targetFor(it.kind);
+      it.state = 'run'; it.err = ''; it.msg = `Convertendo (${n}/${todo.length})…`; it.pct = 0;
+      render();
+      try {
+        let blob;
+        if (it.kind === 'image') {
+          try { blob = await viaCanvas(it, target, q); }
+          catch (_) { blob = await viaFFmpeg(it, target, q); }
+        } else blob = await viaFFmpeg(it, target, q);
+        it.blob = blob;
+        it.outName = baseOf(it.file.name) + '.' + target;
+        it.state = 'done';
+      } catch (e) {
+        it.state = 'err'; it.err = (e && e.message) || String(e);
+        curItem = null;
+        setStatus(it.err, true);
+      }
+      render();
+    }
+    busy = false; render();
+    if (!items.some(i => i.kind === tab && i.state === 'err')) setStatus('Pronto.');
+  }
+
+  /* ---------- zip (sem compressão) ---------- */
+  const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+
+  async function makeZip(files) {
+    const enc = new TextEncoder(), parts = [], central = [];
+    let offset = 0;
+    for (const f of files) {
+      const nm = enc.encode(f.name), data = new Uint8Array(await f.blob.arrayBuffer()), crc = crc32(data);
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+      lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, nm.length, true);
+      parts.push(lh, nm, data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+      ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true);
+      ch.setUint16(28, nm.length, true); ch.setUint32(42, offset, true);
+      central.push(ch, nm);
+      offset += 30 + nm.length + data.length;
+    }
+    let csize = 0; for (let i = 0; i < central.length; i++) csize += central[i].byteLength;
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, csize, true); end.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, end], { type: 'application/zip' });
+  }
+
+  async function downloadZip() {
+    const used = new Set();
+    const files = items.filter(i => i.kind === tab && i.state === 'done').map(i => {
+      let name = i.outName, k = 1;
+      while (used.has(name)) name = baseOf(i.outName) + '_' + (k++) + '.' + extOf(i.outName);
+      used.add(name);
+      return { name, blob: i.blob };
+    });
+    const blob = await makeZip(files);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'convertidos.zip';
+    document.body.append(a); a.click(); a.remove();
+  }
+
+  /* ---------- eventos ---------- */
+  $('pick').onclick = () => $('file').click();
+  $('pickDir').onclick = () => $('dir').click();
+  $('file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+  $('dir').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+  $('go').onclick = convertAll;
+  $('zip').onclick = downloadZip;
+  $('clear').onclick = () => {
+    for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === tab) items.splice(i, 1);
+    setStatus(''); render();
+  };
+  $('oTarget').onchange = e => { sel[tab] = e.target.value; render(); };
+  for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => setTab(b.dataset.tab);
+
+  const drop = $('drop');
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', async e => {
+    const out = [];
+    const walk = async entry => {
+      if (entry.isFile) out.push(await new Promise(r => entry.file(r)));
+      else if (entry.isDirectory) {
+        const rd = entry.createReader();
+        let batch;
+        do { batch = await new Promise(r => rd.readEntries(r)); for (const c of batch) await walk(c); } while (batch.length);
+      }
+    };
+    const its = [...(e.dataTransfer.items || [])];
+    if (its.length && its[0].webkitGetAsEntry) { for (const it of its) { const en = it.webkitGetAsEntry(); if (en) await walk(en); } }
+    else out.push(...e.dataTransfer.files);
+    addFiles(out);
+  });
+  window.addEventListener('dragover', e => e.preventDefault());
+  window.addEventListener('drop', e => e.preventDefault());
+
+  setTab('audio');
+})();
+</script>
+</body>
+</html>
